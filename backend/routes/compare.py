@@ -42,7 +42,7 @@ class SweepRequest(BaseModel):
 
 
 @router.post("/compare")
-async def compare(req: CompareRequest, db: Session = Depends(get_db)):
+async def compare(req: CompareRequest, db: Session = Depends(get_db)):r
     try:
         async def run_prompt(cfg: PromptConfig):
             prompt = resolve_variables(cfg.user_prompt, cfg.variables)
