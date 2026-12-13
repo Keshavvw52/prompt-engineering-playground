@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.models.database import get_db, HistoryEntry
@@ -15,13 +15,14 @@ class GenerateRequest(BaseModel):
     user_prompt: str
     system_prompt: str = ""
     technique: str = "zero-shot"
-    variables: dict = {}
+    variables: dict = Field(default_factory=dict)
     temperature: float = 0.7
     max_tokens: int = 1024
     top_p: float = 0.95
     frequency_penalty: float = 0.0
     presence_penalty: float = 0.0
     parse_output_type: str = "auto"
+    model: str = ""
 
 
 @router.post("/generate")
@@ -40,6 +41,7 @@ async def generate(req: GenerateRequest, db: Session = Depends(get_db)):
             top_p=req.top_p,
             frequency_penalty=req.frequency_penalty,
             presence_penalty=req.presence_penalty,
+            model=req.model,
         )
 
         if "error" in result:
@@ -74,6 +76,7 @@ async def generate(req: GenerateRequest, db: Session = Depends(get_db)):
             "input_tokens": entry.input_tokens,
             "output_tokens": entry.output_tokens,
             "latency_ms": entry.latency_ms,
+            "finish_reason": result.get("finish_reason"),
             "parsed": parsed,
             "history_id": entry.id,
         }

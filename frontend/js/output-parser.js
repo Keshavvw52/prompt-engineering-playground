@@ -1,223 +1,217 @@
-// output-parser.js — render and parse LLM output
+// output-parser.js — rendering model output (markdown, raw, parsed)
 
-let _lastResult = null;
-
-function setLastResult(result) {
-  _lastResult = result;
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function getLastResult() {
-  return _lastResult;
+function copyText(text) {
+  navigator.clipboard.writeText(text ?? '')
+    .then(() => showNotification('success', 'Copied to clipboard'))
+    .catch(() => showNotification('error', 'Could not copy'));
 }
 
-function switchOutputTab(tabName) {
-  if (!_lastResult) return;
+/* ---------- Markdown (small, safe subset) ---------- */
 
-  const body = document.getElementById('output-body');
+function inlineMarkdown(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
 
-  if (tabName === 'raw') {
-    body.innerHTML = '';
-    const div = document.createElement('div');
-    div.className = 'output-content';
-    div.innerText = _lastResult.output;
-    body.appendChild(div);
+function renderMarkdown(text) {
+  const src = String(text ?? '').replace(/\r\n/g, '\n');
+  const blocks = [];
+  // Pull fenced code out first so nothing inside gets formatted.
+  const withoutCode = src.replace(/```([\w+-]*)[^\n]*\n([\s\S]*?)(```|$)/g, (_, lang, code) => {
+    blocks.push({ lang: lang || 'code', code: code.replace(/\n$/, '') });
+    return `\u0000${blocks.length - 1}\u0000`;
+  });
 
-  } else if (tabName === 'parsed') {
-    renderParsedOutput(_lastResult.parsed, body);
+  const lines = escapeHtml(withoutCode).split('\n');
+  const out = [];
+  let para = [];
+  let list = null;
 
-  } else if (tabName === 'markdown') {
-    body.innerHTML = '';
-    const div = document.createElement('div');
-    div.className = 'output-content';
-    div.innerHTML = simpleMarkdown(_lastResult.output);
-    body.appendChild(div);
+  const flushPara = () => {
+    if (para.length) out.push(`<p>${inlineMarkdown(para.join('<br/>'))}</p>`);
+    para = [];
+  };
+  const flushList = () => {
+    if (list) out.push(`<${list.type}>${list.items.map(i => `<li>${inlineMarkdown(i)}</li>`).join('')}</${list.type}>`);
+    list = null;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const code = line.match(/^\u0000(\d+)\u0000$/);
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    const ul = line.match(/^\s*[-*+]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+
+    if (code) {
+      flushPara(); flushList();
+      out.push(codeBlockHtml(blocks[+code[1]].lang, blocks[+code[1]].code, +code[1]));
+    } else if (heading) {
+      flushPara(); flushList();
+      const level = heading[1].length;
+      out.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
+    } else if (ul || ol) {
+      flushPara();
+      const type = ul ? 'ul' : 'ol';
+      if (list && list.type !== type) flushList();
+      if (!list) list = { type, items: [] };
+      list.items.push((ul || ol)[1]);
+    } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+      flushPara(); flushList();
+      out.push('<hr/>');
+    } else if (/^&gt;\s?/.test(line)) {
+      flushPara(); flushList();
+      out.push(`<blockquote>${inlineMarkdown(line.replace(/^&gt;\s?/, ''))}</blockquote>`);
+    } else if (!line.trim()) {
+      flushPara(); flushList();
+    } else {
+      flushList();
+      para.push(line);
+    }
   }
+  flushPara(); flushList();
+
+  // Code blocks keep their contents escaped; restore copy handlers later.
+  renderMarkdown._blocks = blocks;
+  return out.join('');
 }
 
-function renderParsedOutput(parsed, container) {
-  container.innerHTML = '';
+function codeBlockHtml(lang, code, idx) {
+  return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span>` +
+    `<button class="link-btn" data-copy-block="${idx}"><svg class="i"><use href="#i-copy"/></svg>Copy</button></div>` +
+    `<pre><code>${escapeHtml(code)}</code></pre></div>`;
+}
 
-  if (!parsed) {
-    container.innerHTML = `
-      <div class="output-empty">
-        <div class="empty-icon">◎</div>
-        <div>No parsed output available</div>
-      </div>`;
+function mountMarkdown(container, text) {
+  container.innerHTML = `<div class="prose">${renderMarkdown(text)}</div>`;
+  const blocks = renderMarkdown._blocks || [];
+  container.querySelectorAll('[data-copy-block]').forEach(btn => {
+    const block = blocks[+btn.dataset.copyBlock];
+    btn.addEventListener('click', () => copyText(block?.code));
+  });
+}
+
+/* ---------- Parsed view ---------- */
+
+function syntaxHighlightJson(json) {
+  return escapeHtml(json).replace(
+    /(&quot;(?:\\.|[^&\\]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (match, str, colon, lit) => {
+      if (str) return colon ? `<span class="json-key">${str}</span>${colon}` : `<span class="json-string">${str}</span>`;
+      if (lit) return `<span class="json-${lit === 'null' ? 'null' : 'bool'}">${lit}</span>`;
+      return `<span class="json-number">${match}</span>`;
+    }
+  );
+}
+
+function renderParsed(parsed, container) {
+  if (!parsed || !parsed.type) {
+    container.innerHTML = emptyHtml('Nothing to parse', 'Run a prompt first.');
+    return;
+  }
+
+  if (parsed.error) {
+    container.innerHTML = `<div class="error-box"><strong>Couldn't parse the output</strong>${escapeHtml(parsed.error)}</div>`;
     return;
   }
 
   if (parsed.type === 'json') {
-    const wrapper = document.createElement('div');
-
-    const header = document.createElement('div');
-    header.className = 'code-header';
-
-    const label = document.createElement('span');
-    label.className = 'code-lang-label';
-    label.textContent = 'JSON';
-
-    const btn = document.createElement('button');
-    btn.className = 'copy-btn';
-    btn.textContent = 'Copy';
-    btn.addEventListener('click', () => {
-      copyText(JSON.stringify(parsed.parsed, null, 2));
+    const json = JSON.stringify(parsed.parsed, null, 2);
+    container.innerHTML = `<div class="code-block"><div class="code-head"><span>json</span>` +
+      `<button class="link-btn" data-copy><svg class="i"><use href="#i-copy"/></svg>Copy</button></div>` +
+      `<pre><code>${syntaxHighlightJson(json)}</code></pre></div>`;
+    container.querySelector('[data-copy]').addEventListener('click', () => copyText(json));
+  } else if (parsed.type === 'code' && Array.isArray(parsed.parsed)) {
+    container.innerHTML = parsed.parsed.map((b, i) => codeBlockHtml(b.lang || 'code', b.code, i)).join('');
+    container.querySelectorAll('[data-copy-block]').forEach(btn => {
+      btn.addEventListener('click', () => copyText(parsed.parsed[+btn.dataset.copyBlock].code));
     });
-
-    header.appendChild(label);
-    header.appendChild(btn);
-
-    const pre = document.createElement('pre');
-    const code = document.createElement('code');
-    code.innerHTML = syntaxHighlightJson(JSON.stringify(parsed.parsed, null, 2));
-
-    pre.appendChild(code);
-
-    wrapper.appendChild(header);
-    wrapper.appendChild(pre);
-
-    container.appendChild(wrapper);
+  } else if (parsed.type === 'list' && Array.isArray(parsed.parsed)) {
+    container.innerHTML = `<ol class="parsed-list prose">${parsed.parsed.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ol>`;
+  } else {
+    container.innerHTML = `<pre class="raw">${escapeHtml(parsed.raw)}</pre>`;
   }
+}
 
-  else if (parsed.type === 'code') {
-    parsed.parsed.forEach(b => {
-      const wrapper = document.createElement('div');
+/* ---------- Playground output panel ---------- */
 
-      const header = document.createElement('div');
-      header.className = 'code-header';
+let _lastResult = null;
 
-      const label = document.createElement('span');
-      label.className = 'code-lang-label';
-      label.textContent = b.lang;
+function emptyHtml(title, sub) {
+  return `<div class="empty"><div class="empty-title">${title}</div><div>${sub}</div></div>`;
+}
 
-      const btn = document.createElement('button');
-      btn.className = 'copy-btn';
-      btn.textContent = 'Copy';
-      btn.addEventListener('click', () => copyText(b.code));
+function playgroundEmpty() {
+  return emptyHtml('No output yet', 'Write a prompt and press <kbd>Ctrl</kbd> <kbd>↵</kbd> to run it.');
+}
 
-      header.appendChild(label);
-      header.appendChild(btn);
+function showOutputEmpty() {
+  _lastResult = null;
+  document.getElementById('output-body').innerHTML = playgroundEmpty();
+  document.getElementById('output-meta').innerHTML = '';
+  setParseBadge('text');
+}
 
-      const pre = document.createElement('pre');
-      const code = document.createElement('code');
-      code.innerText = b.code;
+function showOutputLoading() {
+  document.getElementById('output-body').innerHTML =
+    '<div class="skeleton"><span></span><span></span><span></span><span></span></div>';
+  document.getElementById('output-meta').innerHTML = '';
+}
 
-      pre.appendChild(code);
+function showOutputError(message) {
+  _lastResult = null;
+  document.getElementById('output-body').innerHTML =
+    `<div class="error-box"><strong>The request failed</strong>${escapeHtml(message)}</div>`;
+  document.getElementById('output-meta').innerHTML = '';
+}
 
-      wrapper.appendChild(header);
-      wrapper.appendChild(pre);
+function setParseBadge(type) {
+  const badge = document.getElementById('output-type-badge');
+  badge.className = `parse-badge t-${type}`;
+  badge.textContent = type;
+}
 
-      container.appendChild(wrapper);
-    });
-  }
-
-  else if (parsed.type === 'list') {
-    const ul = document.createElement('ul');
-    ul.style.paddingLeft = '20px';
-
-    parsed.parsed.forEach(item => {
-      const li = document.createElement('li');
-      li.style.color = 'var(--text-secondary)';
-      li.style.fontSize = '12.5px';
-      li.innerText = item;
-      ul.appendChild(li);
-    });
-
-    container.appendChild(ul);
-  }
-
-  else {
-    const div = document.createElement('div');
-    div.className = 'output-content';
-    div.innerText = parsed.raw || '';
-    container.appendChild(div);
-  }
+function metaHtml(result, extra = '') {
+  const tokens = `${result.input_tokens || 0} → ${result.output_tokens || 0}`;
+  const truncated = result.finish_reason === 'length'
+    ? '<span class="meta-warn">cut off at max tokens</span>' : '';
+  return `<span class="meta-item"><strong>${escapeHtml(result.model || '—')}</strong></span>` +
+    `<span class="meta-item">${tokens} tokens</span>` +
+    `<span class="meta-item ${extra}">${result.latency_ms || 0} ms</span>${truncated}` +
+    `<button class="link-btn" data-copy-output><svg class="i"><use href="#i-copy"/></svg>Copy</button>`;
 }
 
 function renderOutput(result) {
-  setLastResult(result);
+  _lastResult = result;
+  setParseBadge(result.parsed?.type || 'text');
 
-  const body = document.getElementById('output-body');
   const meta = document.getElementById('output-meta');
-  const badge = document.getElementById('output-type-badge');
+  meta.innerHTML = metaHtml(result);
+  meta.querySelector('[data-copy-output]').addEventListener('click', () => copyText(result.output));
 
-  const parsed = result.parsed || {};
-  const pType = parsed.type || 'text';
-
-  const typeColors = {
-    json: 'parse-json',
-    code: 'parse-code',
-    list: 'parse-list',
-    text: 'parse-text'
-  };
-
-  badge.className = `parse-badge ${typeColors[pType] || 'parse-text'}`;
-  badge.textContent = pType;
-
-  // META (safe way)
-  meta.innerHTML = '';
-
-  const modelChip = document.createElement('div');
-  modelChip.className = 'meta-chip';
-  modelChip.innerHTML = `<strong>${result.model || '—'}</strong>`;
-
-  const tokenChip = document.createElement('div');
-  tokenChip.className = 'meta-chip';
-  tokenChip.textContent = `⬡ ${result.input_tokens || 0} in / ${result.output_tokens || 0} out`;
-
-  const timeChip = document.createElement('div');
-  timeChip.className = 'meta-chip';
-  timeChip.textContent = `⏱ ${result.latency_ms || 0}ms`;
-
-  const copyBtn = document.createElement('button');
-  copyBtn.className = 'copy-btn';
-  copyBtn.textContent = 'Copy';
-  copyBtn.addEventListener('click', () => copyText(result.output));
-
-  meta.appendChild(modelChip);
-  meta.appendChild(tokenChip);
-  meta.appendChild(timeChip);
-  meta.appendChild(copyBtn);
-
-  const activeTab = document.querySelector('.output-tab.active')?.dataset.outputTab || 'raw';
-  switchOutputTab(activeTab);
+  switchOutputTab(document.querySelector('.output-tab.active')?.dataset.outputTab || 'markdown');
 }
 
-function syntaxHighlightJson(json) {
-  return escapeHtml(json)
-    .replace(/"([^"]+)":/g, '<span class="json-key">"$1"</span>:')
-    .replace(/: "([^"]*)"/g, ': <span class="json-string">"$1"</span>')
-    .replace(/: (-?\d+(\.\d+)?)/g, ': <span class="json-number">$1</span>')
-    .replace(/: (true|false)/g, ': <span class="json-bool">$1</span>')
-    .replace(/: null/g, ': <span class="json-null">null</span>');
-}
-
-function simpleMarkdown(text) {
-  let html = escapeHtml(text);
-
-  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) =>
-    `<pre><code>${code}</code></pre>`
-  );
-
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  html = html.replace(/\n/g, '<br/>');
-
-  return html;
-}
-
-function escapeHtml(text) {
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function copyText(text) {
-  navigator.clipboard.writeText(text)
-    .then(() => showNotification('success', '✓ Copied'));
+function switchOutputTab(tabName) {
+  if (!_lastResult) return;
+  const body = document.getElementById('output-body');
+  if (!_lastResult.output) {
+    body.innerHTML = emptyHtml('Empty response', 'The model returned no text. Try raising max tokens.');
+    return;
+  }
+  if (tabName === 'raw') body.innerHTML = `<pre class="raw">${escapeHtml(_lastResult.output)}</pre>`;
+  else if (tabName === 'parsed') renderParsed(_lastResult.parsed, body);
+  else mountMarkdown(body, _lastResult.output);
 }

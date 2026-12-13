@@ -6,6 +6,7 @@ from backend.models.database import get_db
 from backend.services.llm_service import call_llm
 from backend.services.prompt_service import apply_technique, resolve_variables
 import asyncio
+from typing import List
 
 router = APIRouter()
 
@@ -18,6 +19,7 @@ class PromptConfig(BaseModel):
     temperature: float = 0.7
     max_tokens: int = 1024
     top_p: float = 0.95
+    model: str = ""
 
 
 class CompareRequest(BaseModel):
@@ -29,10 +31,11 @@ class CompareRequest(BaseModel):
 class SweepRequest(BaseModel):
     user_prompt: str
     system_prompt: str = ""
-    temperatures: list[float] = Field(
+    temperatures: List[float] = Field(
         default_factory=lambda: [0.2, 0.7, 1.2]
     )
     max_tokens: int = 512
+    model: str = ""
 
     @validator("temperatures")
     def validate_temperatures(cls, v):
@@ -42,7 +45,7 @@ class SweepRequest(BaseModel):
 
 
 @router.post("/compare")
-async def compare(req: CompareRequest, db: Session = Depends(get_db)):r
+async def compare(req: CompareRequest, db: Session = Depends(get_db)):
     try:
         async def run_prompt(cfg: PromptConfig):
             prompt = resolve_variables(cfg.user_prompt, cfg.variables)
@@ -53,6 +56,7 @@ async def compare(req: CompareRequest, db: Session = Depends(get_db)):r
                 temperature=cfg.temperature,
                 max_tokens=cfg.max_tokens,
                 top_p=cfg.top_p,
+                model=cfg.model,
             )
 
         result_a, result_b = await asyncio.gather(run_prompt(req.prompt_a), run_prompt(req.prompt_b))
@@ -70,6 +74,7 @@ async def sweep(req: SweepRequest, db: Session = Depends(get_db)):
                 system_prompt=req.system_prompt,
                 temperature=temp,
                 max_tokens=req.max_tokens,
+                model=req.model,
             )
             return {"temperature": temp, **result}
 

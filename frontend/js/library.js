@@ -1,258 +1,280 @@
+// library.js — saved prompts and run history
+
 let _savedPrompts = [];
+let _history = [];
 let _activeHistoryEntry = null;
+
+const TECHNIQUE_LABELS = {
+  'zero-shot': 'Zero-shot',
+  'few-shot': 'Few-shot',
+  'chain-of-thought': 'Chain of thought',
+  'role-based': 'Role',
+  'output-format': 'Format',
+  'react': 'ReAct',
+};
+const techniqueLabel = (t) => TECHNIQUE_LABELS[t] || t || 'Zero-shot';
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  // Timestamps from the API are UTC without a zone suffix.
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}d ago`;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/* ---------- Library ---------- */
 
 async function loadLibrary() {
   try {
     _savedPrompts = await API.getPrompts();
-    renderLibrary(_savedPrompts);
     document.getElementById('library-count').textContent = _savedPrompts.length;
+    filterLibrary();
   } catch (err) {
-    console.error('Failed to load library:', err);
+    document.getElementById('library-grid').innerHTML =
+      `<div class="empty-page"><h3>Couldn't load the library</h3><p>${escapeHtml(err.message)}</p></div>`;
   }
 }
 
-function renderLibrary(prompts) {
+function filterLibrary() {
+  const q = document.getElementById('library-search').value.trim().toLowerCase();
+  const list = !q ? _savedPrompts : _savedPrompts.filter(p =>
+    [p.name, p.user_prompt, p.system_prompt, p.tags].some(v => (v || '').toLowerCase().includes(q))
+  );
+  renderLibrary(list, !!q);
+}
+
+function renderLibrary(prompts, filtered) {
   const grid = document.getElementById('library-grid');
   if (!prompts.length) {
-    grid.innerHTML = `
-      <div class="empty-state" style="grid-column:1/-1;">
-        <div class="empty-state-icon">📂</div>
-        <div class="empty-state-title">No saved prompts</div>
-        <div class="empty-state-text">Save prompts from the Playground to find them here.</div>
-      </div>`;
+    grid.innerHTML = filtered
+      ? `<div class="empty-page"><h3>No matches</h3><p>Try a different search.</p></div>`
+      : `<div class="empty-page"><h3>Nothing saved yet</h3><p>Prompts you save from the playground show up here.</p>
+           <button class="btn btn-glass" data-goto="playground">Go to playground</button></div>`;
     return;
   }
 
-  grid.innerHTML = prompts.map(p => `
-    <div class="prompt-card" data-id="${p.id}">
-      <div class="prompt-card-name">
-        <span>📄</span> ${escapeHtml(p.name)}
-      </div>
-      <div class="prompt-card-preview">${escapeHtml(p.user_prompt)}</div>
-      <div class="prompt-card-meta">
-        <span class="tag tag-technique">${p.technique}</span>
-        ${p.tags ? p.tags.split(',').map(t => `<span class="tag tag-category">${escapeHtml(t.trim())}</span>`).join('') : ''}
-        <span style="margin-left:auto;display:flex;gap:4px;">
-          <button class="btn btn-ghost" style="padding:3px 8px;font-size:10px;" onclick="loadSavedPrompt(${p.id})">Load</button>
-          <button class="btn btn-danger" style="padding:3px 8px;font-size:10px;" onclick="deleteSavedPrompt(event,${p.id})">✕</button>
-        </span>
-      </div>
-    </div>
-  `).join('');
+  grid.innerHTML = prompts.map(p => {
+    const tags = (p.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+    return `
+      <article class="panel lib-card" data-id="${p.id}">
+        <div class="lib-card-top">
+          <h3 class="lib-card-name">${escapeHtml(p.name)}</h3>
+          <button class="icon-btn danger" data-delete="${p.id}" title="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
+        </div>
+        <p class="lib-card-preview">${escapeHtml(p.user_prompt)}</p>
+        <div class="lib-card-foot">
+          <span class="chip chip-tech">${escapeHtml(techniqueLabel(p.technique))}</span>
+          ${tags.map(t => `<span class="chip">${escapeHtml(t)}</span>`).join('')}
+          <span class="lib-date">${formatDate(p.updated_at || p.created_at)}</span>
+        </div>
+      </article>`;
+  }).join('');
 }
 
 function loadSavedPrompt(id) {
-  const prompt = _savedPrompts.find(p => p.id === id);
-  if (!prompt) return;
-  document.getElementById('system-prompt').value = prompt.system_prompt || '';
-  document.getElementById('user-prompt').value = prompt.user_prompt || '';
-  document.querySelectorAll('.technique-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.technique === prompt.technique);
-  });
-  setActiveTabResult(null);
-  restoreTabOutput(getActiveTab());
-  updateTokenCounter();
-  renderVariablesFromPrompt();
-  navigateTo('playground');
-  showNotification('success', `✓ Loaded: ${prompt.name}`);
+  const p = _savedPrompts.find(x => x.id === id);
+  if (!p) return;
+  loadIntoPlayground({ name: p.name, system_prompt: p.system_prompt, user_prompt: p.user_prompt, technique: p.technique });
+  showNotification('success', `Opened “${p.name}”`);
 }
 
-async function deleteSavedPrompt(event, id) {
-  event.stopPropagation();
+async function deleteSavedPrompt(id) {
+  const p = _savedPrompts.find(x => x.id === id);
+  if (!confirm(`Delete “${p?.name || 'this prompt'}”?`)) return;
   try {
     await API.deletePrompt(id);
     await loadLibrary();
-    showNotification('success', '✓ Prompt deleted');
+    showNotification('success', 'Prompt deleted');
   } catch (err) {
-    showNotification('error', '✗ Delete failed');
+    showNotification('error', `Delete failed: ${err.message}`);
   }
 }
 
 function openSaveModal() {
-  document.getElementById('save-modal').classList.add('open');
-  document.getElementById('save-name').focus();
-}
-
-function closeSaveModal() {
-  document.getElementById('save-modal').classList.remove('open');
+  saveActiveTabState();
+  if (!document.getElementById('user-prompt').value.trim()) {
+    showNotification('error', 'Write a prompt before saving');
+    return;
+  }
+  const name = document.getElementById('save-name');
+  const tab = getActiveTab();
+  if (!name.value && !/^Untitled \d+$/.test(tab.name)) name.value = tab.name;
+  openModal('save-modal');
+  setTimeout(() => name.focus(), 50);
 }
 
 async function confirmSave() {
   const name = document.getElementById('save-name').value.trim();
   if (!name) {
-    showNotification('error', '✗ Name is required');
+    showNotification('error', 'Give the prompt a name');
+    document.getElementById('save-name').focus();
     return;
   }
-  const tab = getActiveTab();
-  saveActiveTabState();
-  const payload = {
-    name,
-    system_prompt: document.getElementById('system-prompt').value,
-    user_prompt: document.getElementById('user-prompt').value,
-    technique: document.querySelector('.technique-btn.active')?.dataset.technique || 'zero-shot',
-    tags: document.getElementById('save-tags').value,
-  };
+  const btn = document.getElementById('btn-confirm-save');
+  btn.disabled = true;
   try {
-    await API.savePrompt(payload);
-    closeSaveModal();
-    await loadLibrary();
+    await API.savePrompt({
+      name,
+      system_prompt: document.getElementById('system-prompt').value,
+      user_prompt: document.getElementById('user-prompt').value,
+      technique: activeTechnique(),
+      tags: document.getElementById('save-tags').value,
+    });
+    const tab = getActiveTab();
+    tab.name = name.slice(0, 40);
+    renderTabs();
+    persistPlaygroundState();
+    closeModal('save-modal');
     document.getElementById('save-name').value = '';
     document.getElementById('save-tags').value = '';
-    showNotification('success', '✓ Prompt saved!');
+    loadLibrary();
+    showNotification('success', 'Saved to library');
   } catch (err) {
-    showNotification('error', '✗ Save failed: ' + err.message);
+    showNotification('error', `Save failed: ${err.message}`);
+  } finally {
+    btn.disabled = false;
   }
 }
 
+/* ---------- History ---------- */
 
 async function loadHistory() {
   try {
-    const entries = await API.getHistory();
-    renderHistory(entries);
-    document.getElementById('history-count').textContent = entries.length;
+    _history = await API.getHistory();
+    document.getElementById('history-count').textContent = _history.length;
+    renderHistory(_history);
   } catch (err) {
-    console.error('Failed to load history:', err);
+    document.getElementById('history-tbody').innerHTML =
+      `<tr><td colspan="8" class="empty-row">Couldn't load history: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
 function renderHistory(entries) {
   const tbody = document.getElementById('history-tbody');
   if (!entries.length) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:40px;">No history yet. Run some prompts!</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-row">No runs yet. Every prompt you run in the playground is recorded here.</td></tr>`;
     return;
   }
   tbody.innerHTML = entries.map(e => `
-    <tr onclick="openHistoryEntry(${e.id})">
-      <td style="color:var(--text-muted);">#${e.id}</td>
-      <td style="max-width:200px;">${escapeHtml(e.user_prompt.substring(0, 60))}${e.user_prompt.length > 60 ? '…' : ''}</td>
-      <td><span class="td-technique">${e.technique}</span></td>
-      <td style="color:var(--accent-cyan);">${e.model}</td>
-      <td>${e.temperature}</td>
-      <td style="color:var(--accent-blue);">${e.input_tokens}</td>
-      <td style="color:var(--accent-green);">${e.output_tokens}</td>
-      <td style="color:var(--accent-orange);">${e.latency_ms}ms</td>
-      <td style="color:var(--text-muted);">${formatDate(e.created_at)}</td>
+    <tr data-id="${e.id}">
+      <td class="prompt-cell">${escapeHtml(e.user_prompt.slice(0, 120))}</td>
+      <td><span class="chip chip-tech">${escapeHtml(techniqueLabel(e.technique))}</span></td>
+      <td class="model-cell">${escapeHtml(e.model)}</td>
+      <td class="num">${e.temperature}</td>
+      <td class="num">${e.input_tokens} → ${e.output_tokens}</td>
+      <td class="num">${e.latency_ms} ms</td>
+      <td>${formatDate(e.created_at)}</td>
       <td>
-        <button class="btn btn-ghost" style="padding:2px 8px;font-size:10px;" onclick="loadHistoryEntry(event,${e.id})">Load</button>
-        <button class="btn btn-danger" style="padding:2px 8px;font-size:10px;" onclick="deleteHistEntry(event,${e.id})">✕</button>
+        <div class="row-actions">
+          <button class="icon-btn" data-load="${e.id}" title="Open in playground"><svg class="i"><use href="#i-upload"/></svg></button>
+          <button class="icon-btn danger" data-delete="${e.id}" title="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
+        </div>
       </td>
-    </tr>
-  `).join('');
+    </tr>`).join('');
 }
 
 function openHistoryEntry(id) {
-  const entries = document.querySelectorAll('#history-tbody tr');
-  // We store cached data during render - refetch from API
-  API.getHistory().then(all => {
-    const e = all.find(x => x.id === id);
-    if (!e) return;
-    _activeHistoryEntry = e;
-    const modal = document.getElementById('history-modal');
-    document.getElementById('history-modal-title').textContent = `#${e.id} · ${e.technique} · ${e.model}`;
-    document.getElementById('history-modal-body').innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:12px;">
-        <div>
-          <label>System Prompt</label>
-          <pre>${escapeHtml(e.system_prompt || '(none)')}</pre>
-        </div>
-        <div>
-          <label>User Prompt</label>
-          <pre>${escapeHtml(e.user_prompt)}</pre>
-        </div>
-        <div>
-          <label>Output</label>
-          <pre>${escapeHtml(e.output)}</pre>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <div class="meta-chip">Temp: <strong>${e.temperature}</strong></div>
-          <div class="meta-chip">Max tokens: <strong>${e.max_tokens}</strong></div>
-          <div class="meta-chip">In: <strong>${e.input_tokens}</strong></div>
-          <div class="meta-chip">Out: <strong>${e.output_tokens}</strong></div>
-          <div class="meta-chip">Latency: <strong>${e.latency_ms}ms</strong></div>
-        </div>
-      </div>
-    `;
-    modal.classList.add('open');
+  const e = _history.find(x => x.id === id);
+  if (!e) return;
+  _activeHistoryEntry = e;
+  document.getElementById('history-modal-title').textContent = `Run #${e.id}`;
+  const block = (label, text) =>
+    `<div><div class="hd-label">${label}</div><pre class="hd-block">${escapeHtml(text)}</pre></div>`;
+  document.getElementById('history-modal-body').innerHTML = `
+    <div class="hd-stats">
+      <span class="chip chip-tech">${escapeHtml(techniqueLabel(e.technique))}</span>
+      <span class="chip">${escapeHtml(e.model)}</span>
+      <span class="chip">temp ${e.temperature}</span>
+      <span class="chip">max ${e.max_tokens}</span>
+      <span class="chip">${e.input_tokens} → ${e.output_tokens} tokens</span>
+      <span class="chip">${e.latency_ms} ms</span>
+      <span class="chip">${formatDate(e.created_at)}</span>
+    </div>
+    ${e.system_prompt ? block('System', e.system_prompt) : ''}
+    ${block('User', e.user_prompt)}
+    ${block('Output', e.output)}`;
+  openModal('history-modal');
+}
+
+function loadHistoryEntry(id) {
+  const e = _history.find(x => x.id === id);
+  if (!e) return;
+  loadIntoPlayground({
+    name: `Run #${e.id}`,
+    system_prompt: e.system_prompt,
+    user_prompt: e.user_prompt,
+    technique: e.technique,
+    params: { temperature: e.temperature, max_tokens: e.max_tokens, top_p: e.top_p },
+    model: e.model,
   });
+  showNotification('success', `Opened run #${e.id}`);
 }
 
-function closeHistoryModal() {
-  document.getElementById('history-modal').classList.remove('open');
-}
-
-function loadHistoryEntry(event, id) {
-  event.stopPropagation();
-  API.getHistory().then(all => {
-    const e = all.find(x => x.id === id);
-    if (!e) return;
-    document.getElementById('system-prompt').value = e.system_prompt || '';
-    document.getElementById('user-prompt').value = e.user_prompt || '';
-    document.querySelectorAll('.technique-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.technique === e.technique);
-    });
-    document.getElementById('param-temperature').value = e.temperature;
-    document.getElementById('param-max-tokens').value = e.max_tokens;
-    ['param-temperature','param-max-tokens','param-top-p'].forEach(id => {
-      document.getElementById(id).dispatchEvent(new Event('input'));
-    });
-    setActiveTabResult(null);
-    restoreTabOutput(getActiveTab());
-    updateTokenCounter();
-    navigateTo('playground');
-    showNotification('success', `✓ Loaded history entry #${e.id}`);
-  });
-}
-
-async function deleteHistEntry(event, id) {
-  event.stopPropagation();
+async function deleteHistEntry(id) {
   try {
     await API.deleteHistoryEntry(id);
     await loadHistory();
-    showNotification('success', '✓ Entry deleted');
   } catch (err) {
-    showNotification('error', '✗ Delete failed');
+    showNotification('error', `Delete failed: ${err.message}`);
   }
 }
 
-// ===== HELPERS =====
+/* ---------- Modals ---------- */
 
-function formatDate(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+/* ---------- Init ---------- */
 
 function initLibrary() {
   document.getElementById('btn-save-open').addEventListener('click', openSaveModal);
   document.getElementById('btn-confirm-save').addEventListener('click', confirmSave);
+  document.getElementById('save-name').addEventListener('keydown', e => { if (e.key === 'Enter') confirmSave(); });
+  document.getElementById('save-tags').addEventListener('keydown', e => { if (e.key === 'Enter') confirmSave(); });
+  document.getElementById('library-search').addEventListener('input', filterLibrary);
+
+  document.getElementById('library-grid').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete]');
+    if (del) return deleteSavedPrompt(+del.dataset.delete);
+    const card = e.target.closest('.lib-card');
+    if (card) loadSavedPrompt(+card.dataset.id);
+  });
+
+  document.getElementById('history-tbody').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete]');
+    if (del) return deleteHistEntry(+del.dataset.delete);
+    const load = e.target.closest('[data-load]');
+    if (load) return loadHistoryEntry(+load.dataset.load);
+    const row = e.target.closest('tr[data-id]');
+    if (row) openHistoryEntry(+row.dataset.id);
+  });
+
   document.getElementById('btn-load-history').addEventListener('click', () => {
-    if (_activeHistoryEntry) {
-      loadHistoryEntry({ stopPropagation: () => {} }, _activeHistoryEntry.id);
-      closeHistoryModal();
-    }
+    if (!_activeHistoryEntry) return;
+    closeModal('history-modal');
+    loadHistoryEntry(_activeHistoryEntry.id);
   });
 
   document.getElementById('btn-clear-history').addEventListener('click', async () => {
-    if (!confirm('Clear all history?')) return;
-    const entries = await API.getHistory();
-    await Promise.all(entries.map(e => API.deleteHistoryEntry(e.id)));
-    await loadHistory();
-    showNotification('success', '✓ History cleared');
+    if (!_history.length) return;
+    if (!confirm(`Delete all ${_history.length} runs from history?`)) return;
+    try {
+      await API.clearHistory();
+      await loadHistory();
+      showNotification('success', 'History cleared');
+    } catch (err) {
+      showNotification('error', `Couldn't clear history: ${err.message}`);
+    }
   });
 
-  document.getElementById('library-search').addEventListener('input', (e) => {
-    const q = e.target.value.toLowerCase();
-    const filtered = _savedPrompts.filter(p =>
-      p.name.toLowerCase().includes(q) || p.user_prompt.toLowerCase().includes(q)
-    );
-    renderLibrary(filtered);
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(overlay.id); });
   });
-
-  // Close modals on overlay click
-  document.getElementById('save-modal').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) closeSaveModal();
-  });
-  document.getElementById('history-modal').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) closeHistoryModal();
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.close));
   });
 }

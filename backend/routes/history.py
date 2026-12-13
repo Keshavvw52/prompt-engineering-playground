@@ -11,6 +11,13 @@ def get_history(limit: int = 50, db: Session = Depends(get_db)):
     return [_to_dict(e) for e in entries]
 
 
+@router.delete("/history")
+def clear_history(db: Session = Depends(get_db)):
+    deleted = db.query(HistoryEntry).delete()
+    db.commit()
+    return {"deleted": deleted}
+
+
 @router.delete("/history/{entry_id}")
 def delete_history_entry(entry_id: int, db: Session = Depends(get_db)):
     entry = db.query(HistoryEntry).filter(HistoryEntry.id == entry_id).first()

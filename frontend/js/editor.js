@@ -1,54 +1,139 @@
-// editor.js — prompt editor logic, tabs, token counter, variables
+// editor.js — playground editor: tabs, techniques, variables, parameters, persistence
 
-const EditorState = {
-  tabs: [
-    { id: 0, name: 'Prompt 1', systemPrompt: '', userPrompt: '', technique: 'zero-shot', variables: {}, lastResult: null }
-  ],
-  activeTab: 0,
-  nextTabId: 1,
+const STORAGE_KEY = 'promptlab.playground.v2';
+
+const TECHNIQUE_HINTS = {
+  'zero-shot': 'Send the prompt as written.',
+  'few-shot': 'Asks the model to follow the examples in your prompt.',
+  'chain-of-thought': 'Asks for step-by-step reasoning before the answer.',
+  'role-based': 'Frames the model as a domain expert.',
+  'output-format': 'Asks the model to match your format exactly.',
+  'react': 'Thought → Action → Observation loop, then a final answer.',
 };
 
-const PLAYGROUND_STORAGE_KEY = 'promptlab.playgroundState';
+const PARAMS = [
+  { key: 'temperature', id: 'param-temperature', out: 'val-temperature', decimals: 2 },
+  { key: 'max_tokens', id: 'param-max-tokens', out: 'val-max-tokens', decimals: 0 },
+  { key: 'top_p', id: 'param-top-p', out: 'val-top-p', decimals: 2 },
+  { key: 'frequency_penalty', id: 'param-freq-penalty', out: 'val-freq-penalty', decimals: 2 },
+  { key: 'presence_penalty', id: 'param-pres-penalty', out: 'val-pres-penalty', decimals: 2 },
+];
+
+const PRESETS = {
+  precise:  { temperature: 0.2, max_tokens: 1024, top_p: 0.9,  frequency_penalty: 0,   presence_penalty: 0 },
+  balanced: { temperature: 0.7, max_tokens: 1024, top_p: 0.95, frequency_penalty: 0,   presence_penalty: 0 },
+  creative: { temperature: 1.1, max_tokens: 2048, top_p: 1.0,  frequency_penalty: 0.3, presence_penalty: 0.3 },
+  code:     { temperature: 0.3, max_tokens: 2048, top_p: 0.9,  frequency_penalty: 0,   presence_penalty: 0 },
+};
+
+const newTab = (id, name) => ({
+  id, name: name || `Untitled ${id + 1}`,
+  systemPrompt: '', userPrompt: '', technique: 'zero-shot', variables: {}, lastResult: null,
+});
+
+const EditorState = { tabs: [newTab(0)], activeTab: 0, nextTabId: 1 };
+
+const $ = (id) => document.getElementById(id);
 
 function getActiveTab() {
-  return EditorState.tabs.find(t => t.id === EditorState.activeTab);
+  return EditorState.tabs.find(t => t.id === EditorState.activeTab) || EditorState.tabs[0];
 }
+
+function activeTechnique() {
+  return document.querySelector('.technique-btn.active')?.dataset.technique || 'zero-shot';
+}
+
+function setTechnique(technique) {
+  const valid = TECHNIQUE_HINTS[technique] ? technique : 'zero-shot';
+  document.querySelectorAll('.technique-btn').forEach(b => b.classList.toggle('active', b.dataset.technique === valid));
+  $('technique-hint').textContent = TECHNIQUE_HINTS[valid];
+}
+
+/* ---------- Tab state ---------- */
 
 function saveActiveTabState() {
   const tab = getActiveTab();
-  if (!tab) return;
-  tab.systemPrompt = document.getElementById('system-prompt').value;
-  tab.userPrompt = document.getElementById('user-prompt').value;
-  tab.technique = document.querySelector('.technique-btn.active')?.dataset.technique || 'zero-shot';
+  tab.systemPrompt = $('system-prompt').value;
+  tab.userPrompt = $('user-prompt').value;
+  tab.technique = activeTechnique();
   persistPlaygroundState();
 }
 
 function loadTabState(tab) {
-  document.getElementById('system-prompt').value = tab.systemPrompt || '';
-  document.getElementById('user-prompt').value = tab.userPrompt || '';
-  // Set technique
-  document.querySelectorAll('.technique-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.technique === tab.technique);
-  });
+  $('system-prompt').value = tab.systemPrompt || '';
+  $('user-prompt').value = tab.userPrompt || '';
+  setTechnique(tab.technique);
   updateTokenCounter();
   renderVariablesFromPrompt();
   restoreTabOutput(tab);
 }
 
+function setActiveTabResult(result) {
+  getActiveTab().lastResult = result || null;
+  persistPlaygroundState();
+}
+
+function restoreTabOutput(tab) {
+  if (tab?.lastResult) renderOutput(tab.lastResult);
+  else showOutputEmpty();
+}
+
+/* Load prompt content into the current tab (from library, history or a starter). */
+function loadIntoPlayground({ name, system_prompt, user_prompt, technique, params, model }) {
+  const tab = getActiveTab();
+  const isBlank = !tab.userPrompt.trim() && !tab.systemPrompt.trim();
+  if (!isBlank) addTab(name);
+  else if (name) tab.name = name;
+
+  $('system-prompt').value = system_prompt || '';
+  $('user-prompt').value = user_prompt || '';
+  setTechnique(technique);
+  if (params) setParams(params);
+  if (model) setModel(model);
+  setActiveTabResult(null);
+  saveActiveTabState();
+  renderTabs();
+  loadTabState(getActiveTab());
+  navigateTo('playground');
+}
+
+/* ---------- Tabs ---------- */
+
 function renderTabs() {
-  const bar = document.getElementById('tabs-bar');
-  // Remove old tabs (keep the add button)
+  const bar = $('tabs-bar');
   bar.querySelectorAll('.tab').forEach(el => el.remove());
-  const addBtn = document.getElementById('tab-add');
+  const addBtn = $('tab-add');
 
   EditorState.tabs.forEach(tab => {
     const el = document.createElement('div');
     el.className = 'tab' + (tab.id === EditorState.activeTab ? ' active' : '');
-    el.dataset.tab = tab.id;
-    el.innerHTML = `<span>${tab.name}</span><span class="tab-close" onclick="closeTab(event,${tab.id})">✕</span>`;
-    el.addEventListener('click', () => switchTab(tab.id));
+    el.title = 'Double-click to rename';
+    el.innerHTML = `<span class="tab-name"></span>` +
+      (EditorState.tabs.length > 1 ? `<span class="tab-close" title="Close"><svg class="i"><use href="#i-x"/></svg></span>` : '');
+    el.querySelector('.tab-name').textContent = tab.name;
+    el.addEventListener('click', () => { if (tab.id !== EditorState.activeTab) switchTab(tab.id); });
+    el.addEventListener('dblclick', () => startRename(el.querySelector('.tab-name'), tab));
+    el.querySelector('.tab-close')?.addEventListener('click', (e) => closeTab(e, tab.id));
     bar.insertBefore(el, addBtn);
   });
+}
+
+function startRename(span, tab) {
+  span.contentEditable = 'true';
+  span.focus();
+  document.getSelection().selectAllChildren(span);
+  const finish = (commit) => {
+    span.contentEditable = 'false';
+    const value = span.textContent.trim();
+    if (commit && value) tab.name = value.slice(0, 40);
+    span.textContent = tab.name;
+    persistPlaygroundState();
+  };
+  span.onkeydown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); span.blur(); }
+    if (e.key === 'Escape') { span.textContent = tab.name; span.blur(); }
+  };
+  span.onblur = () => finish(true);
 }
 
 function switchTab(id) {
@@ -59,265 +144,208 @@ function switchTab(id) {
   persistPlaygroundState();
 }
 
-function addTab() {
+function addTab(name) {
   saveActiveTabState();
   const id = EditorState.nextTabId++;
-  EditorState.tabs.push({
-    id, name: `Prompt ${id + 1}`,
-    systemPrompt: '', userPrompt: '', technique: 'zero-shot', variables: {}, lastResult: null
-  });
+  EditorState.tabs.push(newTab(id, typeof name === 'string' ? name : undefined));
   EditorState.activeTab = id;
   renderTabs();
   loadTabState(getActiveTab());
   persistPlaygroundState();
+  $('user-prompt').focus();
 }
 
 function closeTab(event, id) {
   event.stopPropagation();
-  if (EditorState.tabs.length === 1) return; // keep at least one
-  EditorState.tabs = EditorState.tabs.filter(t => t.id !== id);
+  if (EditorState.tabs.length === 1) return;
+  const idx = EditorState.tabs.findIndex(t => t.id === id);
+  EditorState.tabs.splice(idx, 1);
   if (EditorState.activeTab === id) {
-    EditorState.activeTab = EditorState.tabs[EditorState.tabs.length - 1].id;
+    EditorState.activeTab = EditorState.tabs[Math.max(0, idx - 1)].id;
   }
   renderTabs();
   loadTabState(getActiveTab());
   persistPlaygroundState();
 }
 
-// Token counter (approximate: 1 token ≈ 4 chars)
+/* ---------- Counters & variables ---------- */
+
 function updateTokenCounter() {
-  const systemVal = document.getElementById('system-prompt').value || '';
-  const userVal = document.getElementById('user-prompt').value || '';
-  const combined = systemVal + ' ' + userVal;
-  const tokens = Math.max(0, Math.ceil(combined.trim().length / 4));
-  const chars = combined.trim().length;
-  document.getElementById('token-display').textContent = tokens;
-  document.getElementById('char-display').textContent = chars;
+  const text = `${$('system-prompt').value} ${$('user-prompt').value}`.trim();
+  $('token-display').textContent = Math.ceil(text.length / 4).toLocaleString();
+  $('char-display').textContent = text.length.toLocaleString();
 }
 
-// Detect {{variable}} placeholders
 function renderVariablesFromPrompt() {
-  const prompt = document.getElementById('user-prompt').value || '';
-  const matches = [...new Set(prompt.match(/\{\{(.+?)\}\}/g) || [])].map(m => m.slice(2, -2).trim());
-  const section = document.getElementById('variables-section');
-  const card = document.getElementById('variables-card');
-  section.innerHTML = '';
+  const prompt = $('user-prompt').value || '';
+  const names = [...new Set([...prompt.matchAll(/\{\{(.+?)\}\}/g)].map(m => m[1].trim()))];
+  const section = $('variables-section');
+  const card = $('variables-card');
 
-  if (matches.length === 0) {
-    card.style.display = 'none';
+  if (!names.length) {
+    card.hidden = true;
+    section.innerHTML = '';
     return;
   }
-  card.style.display = 'block';
+  card.hidden = false;
 
   const tab = getActiveTab();
-  matches.forEach(varName => {
+  section.innerHTML = '';
+  names.forEach(name => {
     const row = document.createElement('div');
-    row.className = 'variable-input-row';
-    row.innerHTML = `
-      <div class="var-name">{{${varName}}}</div>
-      <input type="text" class="var-input" data-var="${varName}" placeholder="Enter value…" value="${tab.variables[varName] || ''}" />
-    `;
-    section.appendChild(row);
-  });
-
-  section.querySelectorAll('.var-input').forEach(input => {
+    row.className = 'var-row';
+    row.innerHTML = `<span class="var-name"></span><input type="text" class="input input-sm var-input" placeholder="Value" />`;
+    row.querySelector('.var-name').textContent = `{{${name}}}`;
+    row.querySelector('.var-name').title = name;
+    const input = row.querySelector('input');
+    input.dataset.var = name;
+    input.value = tab.variables?.[name] || '';
     input.addEventListener('input', () => {
-      const tab = getActiveTab();
-      tab.variables[input.dataset.var] = input.value;
+      tab.variables = tab.variables || {};
+      tab.variables[name] = input.value;
+      persistPlaygroundState();
     });
+    section.appendChild(row);
   });
 }
 
 function getVariables() {
   const vars = {};
-  document.querySelectorAll('.var-input').forEach(input => {
-    vars[input.dataset.var] = input.value;
-  });
+  document.querySelectorAll('.var-input').forEach(input => { vars[input.dataset.var] = input.value; });
   return vars;
 }
 
-function setActiveTabResult(result) {
-  const tab = getActiveTab();
-  if (!tab) return;
-  tab.lastResult = result || null;
+/* ---------- Parameters & model ---------- */
+
+function syncSlider(p) {
+  const el = $(p.id);
+  const pct = ((el.value - el.min) / (el.max - el.min)) * 100;
+  el.style.setProperty('--progress', `${pct}%`);
+  $(p.out).textContent = parseFloat(el.value).toFixed(p.decimals);
+}
+
+function setParams(values) {
+  PARAMS.forEach(p => {
+    if (values[p.key] != null) {
+      $(p.id).value = values[p.key];
+      syncSlider(p);
+    }
+  });
   persistPlaygroundState();
 }
 
-function restoreTabOutput(tab) {
-  const outputBody = document.getElementById('output-body');
-  const outputMeta = document.getElementById('output-meta');
-  const badge = document.getElementById('output-type-badge');
-
-  if (!tab?.lastResult) {
-    outputBody.innerHTML = `<div class="output-empty"><div class="empty-icon">◎</div><div>Run a prompt to see output</div></div>`;
-    outputMeta.innerHTML = '';
-    if (badge) {
-      badge.className = 'parse-badge parse-text';
-      badge.textContent = 'text';
-    }
-    return;
-  }
-
-  renderOutput(tab.lastResult);
+function getParams() {
+  const params = {};
+  PARAMS.forEach(p => {
+    const v = parseFloat($(p.id).value);
+    params[p.key] = p.decimals === 0 ? Math.round(v) : v;
+  });
+  return params;
 }
 
-function getPlaygroundPersistedState() {
-  return {
-    editorState: JSON.parse(JSON.stringify(EditorState)),
-    params: {
-      temperature: document.getElementById('param-temperature')?.value,
-      max_tokens: document.getElementById('param-max-tokens')?.value,
-      top_p: document.getElementById('param-top-p')?.value,
-      frequency_penalty: document.getElementById('param-freq-penalty')?.value,
-      presence_penalty: document.getElementById('param-pres-penalty')?.value,
-    },
-    parseType: document.getElementById('parse-type')?.value || 'auto',
-    activeOutputTab: document.querySelector('.output-tab.active')?.dataset.outputTab || 'raw',
-  };
+function applyPreset(name) {
+  if (!PRESETS[name]) return;
+  setParams(PRESETS[name]);
+  showNotification('success', `${name[0].toUpperCase()}${name.slice(1)} preset applied`);
 }
 
+function getModel() {
+  return $('model-select').value || '';
+}
+
+function setModel(model) {
+  const select = $('model-select');
+  if ([...select.options].some(o => o.value === model)) select.value = model;
+  persistPlaygroundState();
+}
+
+/* ---------- Persistence ---------- */
+
+let _persistTimer;
 function persistPlaygroundState() {
-  try {
-    sessionStorage.setItem(PLAYGROUND_STORAGE_KEY, JSON.stringify(getPlaygroundPersistedState()));
-  } catch {}
+  clearTimeout(_persistTimer);
+  _persistTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        editor: EditorState,
+        params: getParams(),
+        model: getModel(),
+        parseType: $('parse-type').value,
+        outputTab: document.querySelector('.output-tab.active')?.dataset.outputTab,
+      }));
+    } catch { /* storage full or disabled */ }
+  }, 150);
+}
+
+function readPersistedState() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; } catch { return null; }
 }
 
 function restorePlaygroundState() {
-  try {
-    const raw = sessionStorage.getItem(PLAYGROUND_STORAGE_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
+  const saved = readPersistedState();
+  if (!saved) return;
 
-    if (saved.editorState?.tabs?.length) {
-      EditorState.tabs = saved.editorState.tabs;
-      EditorState.activeTab = saved.editorState.activeTab ?? 0;
-      EditorState.nextTabId = saved.editorState.nextTabId ?? (Math.max(...saved.editorState.tabs.map(t => t.id), 0) + 1);
-    }
-
-    renderTabs();
-    loadTabState(getActiveTab());
-
-    if (saved.params) {
-      const paramMap = {
-        temperature: 'param-temperature',
-        max_tokens: 'param-max-tokens',
-        top_p: 'param-top-p',
-        frequency_penalty: 'param-freq-penalty',
-        presence_penalty: 'param-pres-penalty',
-      };
-      Object.entries(paramMap).forEach(([key, elementId]) => {
-        const el = document.getElementById(elementId);
-        if (el && saved.params[key] != null) el.value = saved.params[key];
-      });
-      Object.values(paramMap).forEach(id => document.getElementById(id)?.dispatchEvent(new Event('input')));
-    }
-
-    if (saved.parseType) {
-      document.getElementById('parse-type').value = saved.parseType;
-    }
-
-    if (saved.activeOutputTab) {
-      document.querySelectorAll('.output-tab').forEach(tab => {
-        tab.classList.toggle('active', tab.dataset.outputTab === saved.activeOutputTab);
-      });
-      switchOutputTab(saved.activeOutputTab);
-    }
-  } catch {}
+  if (saved.editor?.tabs?.length) {
+    EditorState.tabs = saved.editor.tabs;
+    EditorState.activeTab = saved.editor.activeTab ?? saved.editor.tabs[0].id;
+    EditorState.nextTabId = saved.editor.nextTabId ?? Math.max(...saved.editor.tabs.map(t => t.id)) + 1;
+  }
+  if (saved.params) setParams(saved.params);
+  if (saved.parseType) $('parse-type').value = saved.parseType;
+  if (saved.outputTab) {
+    document.querySelectorAll('.output-tab').forEach(t => t.classList.toggle('active', t.dataset.outputTab === saved.outputTab));
+  }
 }
 
-// Params slider binding
-function initSliders() {
-  const sliders = [
-    { id: 'param-temperature', valId: 'val-temperature', decimals: 2, min: 0, max: 2 },
-    { id: 'param-max-tokens', valId: 'val-max-tokens', decimals: 0, min: 64, max: 4096 },
-    { id: 'param-top-p', valId: 'val-top-p', decimals: 2, min: 0, max: 1 },
-    { id: 'param-freq-penalty', valId: 'val-freq-penalty', decimals: 2, min: -2, max: 2 },
-    { id: 'param-pres-penalty', valId: 'val-pres-penalty', decimals: 2, min: -2, max: 2 },
-  ];
-  sliders.forEach(({ id, valId, decimals, min, max }) => {
-    const slider = document.getElementById(id);
-    const display = document.getElementById(valId);
-    const updateProgress = () => {
-      const pct = ((slider.value - min) / (max - min)) * 100;
-      slider.style.setProperty('--progress', pct + '%');
-      display.textContent = parseFloat(slider.value).toFixed(decimals);
-      persistPlaygroundState();
-    };
-    slider.addEventListener('input', updateProgress);
-    updateProgress();
-  });
-}
-
-function getParams() {
-  return {
-    temperature: parseFloat(document.getElementById('param-temperature').value),
-    max_tokens: parseInt(document.getElementById('param-max-tokens').value),
-    top_p: parseFloat(document.getElementById('param-top-p').value),
-    frequency_penalty: parseFloat(document.getElementById('param-freq-penalty').value),
-    presence_penalty: parseFloat(document.getElementById('param-pres-penalty').value),
-  };
-}
-
-function applyPreset(preset) {
-  const presets = {
-    precise:  { temperature: 0.2, max_tokens: 1024, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 },
-    balanced: { temperature: 0.7, max_tokens: 1024, top_p: 0.95, frequency_penalty: 0, presence_penalty: 0 },
-    creative: { temperature: 1.2, max_tokens: 2048, top_p: 1.0, frequency_penalty: 0.3, presence_penalty: 0.3 },
-    code:     { temperature: 0.3, max_tokens: 2048, top_p: 0.9, frequency_penalty: 0, presence_penalty: 0 },
-  };
-  const p = presets[preset];
-  if (!p) return;
-  document.getElementById('param-temperature').value = p.temperature;
-  document.getElementById('param-max-tokens').value = p.max_tokens;
-  document.getElementById('param-top-p').value = p.top_p;
-  document.getElementById('param-freq-penalty').value = p.frequency_penalty;
-  document.getElementById('param-pres-penalty').value = p.presence_penalty;
-  // Trigger input events to update displays
-  ['param-temperature','param-max-tokens','param-top-p','param-freq-penalty','param-pres-penalty']
-    .forEach(id => document.getElementById(id).dispatchEvent(new Event('input')));
-  showNotification('success', `✓ Preset applied: ${preset}`);
-}
+/* ---------- Init ---------- */
 
 function initEditor() {
-  document.getElementById('tab-add').addEventListener('click', addTab);
+  $('tab-add').addEventListener('click', () => addTab());
 
-  document.getElementById('user-prompt').addEventListener('input', () => {
+  $('user-prompt').addEventListener('input', () => {
     updateTokenCounter();
     renderVariablesFromPrompt();
     saveActiveTabState();
   });
-  document.getElementById('system-prompt').addEventListener('input', () => {
+  $('system-prompt').addEventListener('input', () => {
     updateTokenCounter();
     saveActiveTabState();
   });
 
-  document.getElementById('btn-detect-vars').addEventListener('click', renderVariablesFromPrompt);
-  document.getElementById('parse-type').addEventListener('change', persistPlaygroundState);
-  document.getElementById('btn-clear-system').addEventListener('click', () => {
-    document.getElementById('system-prompt').value = '';
+  $('btn-detect-vars').addEventListener('click', () => {
+    renderVariablesFromPrompt();
+    if ($('variables-card').hidden) showNotification('success', 'No {{variables}} in this prompt');
+  });
+  $('btn-clear-system').addEventListener('click', () => {
+    $('system-prompt').value = '';
+    updateTokenCounter();
     saveActiveTabState();
   });
+  $('parse-type').addEventListener('change', persistPlaygroundState);
+  $('model-select').addEventListener('change', persistPlaygroundState);
 
-  // Technique buttons
   document.querySelectorAll('.technique-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.technique-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      setTechnique(btn.dataset.technique);
       saveActiveTabState();
     });
   });
 
-  // Output tabs
   document.querySelectorAll('.output-tab').forEach(tab => {
     tab.addEventListener('click', () => {
-      document.querySelectorAll('.output-tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
+      document.querySelectorAll('.output-tab').forEach(t => t.classList.toggle('active', t === tab));
       switchOutputTab(tab.dataset.outputTab);
       persistPlaygroundState();
     });
   });
 
-  initSliders();
-  renderTabs();
+  PARAMS.forEach(p => {
+    $(p.id).addEventListener('input', () => { syncSlider(p); persistPlaygroundState(); });
+    syncSlider(p);
+  });
+  document.querySelectorAll('.preset').forEach(btn => btn.addEventListener('click', () => applyPreset(btn.dataset.preset)));
+
   restorePlaygroundState();
+  renderTabs();
+  loadTabState(getActiveTab());
 }

@@ -1,523 +1,456 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <link rel="icon" href="data:,">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Prompt Engineering Playground</title>
+  <title>PromptLab — Prompt engineering workbench</title>
+  <meta name="description" content="Draft, run and compare LLM prompts. Tune sampling parameters, fill variables and keep a history of every run." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23171a14'/%3E%3Ccircle cx='12' cy='14' r='5' fill='%23e8a54b'/%3E%3Cpath d='M4 17.5h16' stroke='%23171a14' stroke-width='2.4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
-  <link rel="stylesheet" href="css/components.css" />
 </head>
-<body>
+<body data-page="home">
 
-<div class="bg-layer"></div>
-<div class="bg-grid"></div>
+<!-- Icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h4"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M18 21l-6-4-6 4V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 4v4.5h4.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h13l-3.5-3.5M17 17H4l3.5 3.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  </defs>
+</svg>
+
+<div class="backdrop" aria-hidden="true"><div class="backdrop-shade"></div></div>
 
 <div id="app">
 
-  <!-- SIDEBAR -->
-  <aside class="sidebar">
-    <div class="sidebar-logo">
-      <div class="logo-mark">
-       <div>
-          <div class="logo-text">PromptLab</div>
-          <div class="logo-sub">v1.0 · Playground</div>
-        </div>
-      </div>
-    </div>
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#" data-page="home">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M3.5 17.5h17"/></svg>
+      <span class="brand-name">PromptLab</span>
+    </a>
 
-    <nav class="sidebar-nav">
-       <div class="nav-item" data-page="home">
-        <span class="nav-icon"></span> Home
-      </div>
+    <nav class="nav">
+      <a class="nav-item" data-page="home"><svg class="i"><use href="#i-home"/></svg>Overview</a>
 
-      <div class="nav-section">Workspace</div>
-      <div class="nav-item active" data-page="playground">
-         Playground
-      </div>
-      <div class="nav-item" data-page="compare">
-         Compare
-      </div>
+      <div class="nav-label">Workspace</div>
+      <a class="nav-item" data-page="playground"><svg class="i"><use href="#i-terminal"/></svg>Playground<kbd class="nav-kbd">G P</kbd></a>
+      <a class="nav-item" data-page="compare"><svg class="i"><use href="#i-columns"/></svg>Compare<kbd class="nav-kbd">G C</kbd></a>
 
-      <div class="nav-section">Storage</div>
-      <div class="nav-item" data-page="library">
-         Library
-        <span class="nav-badge" id="library-count">0</span>
-      </div>
-      <div class="nav-item" data-page="history">
-         History
-        <span class="nav-badge" id="history-count">0</span>
-      </div>
+      <div class="nav-label">Saved</div>
+      <a class="nav-item" data-page="library"><svg class="i"><use href="#i-bookmark"/></svg>Library<span class="nav-count" id="library-count">0</span></a>
+      <a class="nav-item" data-page="history"><svg class="i"><use href="#i-clock"/></svg>History<span class="nav-count" id="history-count">0</span></a>
     </nav>
 
-    <div class="sidebar-footer">
-      <div class="api-status">
-        <div class="status-dot" id="api-status-dot"></div>
-        <span class="status-text" id="api-status-text">Connecting…</span>
+    <div class="sidebar-foot">
+      <div class="status" id="api-status">
+        <span class="status-dot" id="api-status-dot"></span>
+        <div class="status-body">
+          <span class="status-text" id="api-status-text">Connecting…</span>
+          <span class="status-sub" id="api-status-sub">Groq API</span>
+        </div>
       </div>
     </div>
   </aside>
 
-  <!-- MAIN AREA -->
-  <div class="main-area">
- 
-       <!-- ====== PAGE: HOME ====== -->
-        <div class="page active" id="page-home">
-      <div class="home-wrap">
-        <div class="home-orb home-orb-1"></div>
-        <div class="home-orb home-orb-2"></div>
-        <div class="home-orb home-orb-3"></div>
+  <!-- Mobile top bar -->
+  <header class="mobile-bar">
+    <a class="brand" href="#" data-page="home">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M3.5 17.5h17"/></svg>
+      <span class="brand-name">PromptLab</span>
+    </a>
+    <button class="icon-btn" id="btn-menu" aria-label="Menu"><svg class="i"><use href="#i-menu"/></svg></button>
+  </header>
+
+  <main class="main">
+
+    <!-- ============ HOME ============ -->
+    <section class="page" id="page-home">
+      <div class="home">
         <div class="home-hero">
-          <div class="home-eyebrow">
-            <span class="home-eyebrow-dot"></span>
-            <span>Open-source · Fully local · LLM-agnostic</span>
-          </div>
-          <h1 class="home-title">Prompt Engineering<br/><span class="home-title-accent">Playground</span></h1>
-          <p class="home-subtitle">Experiment with prompts, compare AI outputs, and fine-tune<br/>LLM behavior in real time — all in one developer-grade workspace.</p>
-          <div class="home-cta-row">
-            <button class="btn home-cta-primary" onclick="navigateTo('playground')">
-              <span>Start Exploring</span>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-            
-          </div>
-          <div class="home-pills">
-            <div class="home-pill">Zero-Shot</div>
-            <div class="home-pill">Few-Shot</div>
-            <div class="home-pill">Chain-of-Thought</div>
-            <div class="home-pill">Role-Based</div>
-            <div class="home-pill">Compare</div>
-            <div class="home-pill">Output Parsing</div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span>Prompt workbench · runs on Groq</p>
+          <h1 class="display">Prompts are code.<br/><em>Treat them that way.</em></h1>
+          <p class="lede">Draft, run and compare prompts against real models. Tune sampling, fill in variables, and keep a record of every run, so you know which wording actually worked.</p>
+          <div class="home-actions">
+            <button class="btn btn-primary btn-lg" data-goto="playground">Open playground <svg class="i"><use href="#i-arrow"/></svg></button>
+            <button class="btn btn-glass btn-lg" data-goto="compare">Compare two prompts</button>
           </div>
         </div>
-        <div class="home-features">
-          <div class="home-feature-card" onclick="navigateTo('playground')">
-            <div class="home-feature-icon" style="background:linear-gradient(135deg,rgba(59,130,246,0.2),rgba(59,130,246,0.05));border-color:rgba(59,130,246,0.3);"></div>
-            <div class="home-feature-title">Live Playground</div>
-            <div class="home-feature-desc">Write, tweak, and run prompts instantly with full parameter control.</div>
-            <div class="home-feature-arrow">→</div>
+
+        <div class="home-bottom">
+          <div class="steps">
+            <div class="step">
+              <span class="step-num">01</span>
+              <h3>Draft</h3>
+              <p>System prompt, six prompting techniques and <code>{{variables}}</code> in one editor, with multiple tabs.</p>
+            </div>
+            <div class="step">
+              <span class="step-num">02</span>
+              <h3>Run</h3>
+              <p>Pick a model, adjust temperature, top-p and penalties. Every call reports tokens and latency.</p>
+            </div>
+            <div class="step">
+              <span class="step-num">03</span>
+              <h3>Keep</h3>
+              <p>Save the prompts that work. Each run lands in history, ready to reload into the editor.</p>
+            </div>
           </div>
-          <div class="home-feature-card" onclick="navigateTo('compare')">
-            <div class="home-feature-icon" style="background:linear-gradient(135deg,rgba(6,182,212,0.2),rgba(6,182,212,0.05));border-color:rgba(6,182,212,0.3);"></div>
-            <div class="home-feature-title">Compare Prompts</div>
-            <div class="home-feature-desc">Run two prompts side-by-side and see exactly how wording changes output.</div>
-            <div class="home-feature-arrow">→</div>
+
+          <div class="starters">
+            <div class="starters-head">Start from an example</div>
+            <div class="starters-list" id="starters-list"></div>
           </div>
-       
-          <div class="home-feature-card" onclick="navigateTo('library')">
-            <div class="home-feature-icon" style="background:linear-gradient(135deg,rgba(16,185,129,0.2),rgba(16,185,129,0.05));border-color:rgba(16,185,129,0.3);"></div>
-            <div class="home-feature-title">Prompt Library</div>
-            <div class="home-feature-desc">Save your best prompts and reload them instantly any time.</div>
-            <div class="home-feature-arrow">→</div>
-          </div>
-        </div>
-        <div class="home-stat-strip">
-          <div class="home-stat"><span class="home-stat-value">6</span><span class="home-stat-label">Techniques</span></div>
-          <div class="home-stat-divider"></div>
-          
-          <div class="home-stat-divider"></div>
-          <div class="home-stat"><span class="home-stat-value">1</span><span class="home-stat-label">LLM Providers</span></div>
-          <div class="home-stat-divider"></div>
-          <div class="home-stat"><span class="home-stat-value">∞</span><span class="home-stat-label">Experiments</span></div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- ====== PAGE: PLAYGROUND ====== -->
-    <div class="page" id="page-playground">
-      <div class="center-panel">
-
-        <!-- Topbar -->
-        <div class="topbar">
-          <span class="topbar-title">Prompt Playground</span>
-          <div class="topbar-actions">
-            <button class="btn btn-secondary btn-ghost" id="btn-clear">↺ Clear</button>
-            <button class="btn btn-secondary" id="btn-save-open"> Save Prompt</button>
+    <!-- ============ PLAYGROUND ============ -->
+    <section class="page" id="page-playground">
+      <header class="page-head">
+        <div class="page-head-row">
+          <div>
+            <div class="crumb">Workspace</div>
+            <h2 class="page-title">Playground</h2>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost" id="btn-clear" title="Clear this tab"><svg class="i"><use href="#i-reset"/></svg><span class="hide-sm">Clear</span></button>
+            <button class="btn btn-glass" id="btn-save-open"><svg class="i"><use href="#i-bookmark"/></svg><span class="hide-sm">Save</span></button>
             <button class="btn btn-primary btn-run" id="btn-run" type="button">
-              <div class="spinner"></div>
-              <span class="btn-run-text"> Run Prompt</span>
+              <span class="spinner"></span>
+              <svg class="i i-fill run-icon"><use href="#i-play"/></svg>
+              <span>Run</span>
+              <kbd class="kbd-inline">Ctrl ↵</kbd>
             </button>
           </div>
         </div>
+        <div class="tabs" id="tabs-bar">
+          <button class="tab-add" id="tab-add" title="New tab"><svg class="i"><use href="#i-plus"/></svg></button>
+        </div>
+      </header>
 
-        <!-- Tabs -->
-        <div class="tabs-bar" id="tabs-bar">
-          <div class="tab active" data-tab="0">
-            <span>Prompt 1</span>
-            <span class="tab-close" onclick="closeTab(event,0)">✕</span>
+      <div class="pg-body">
+        <!-- Editor column -->
+        <div class="pg-editor">
+          <div class="panel field">
+            <div class="field-head">
+              <label for="system-prompt">System</label>
+              <button class="link-btn" id="btn-clear-system">Clear</button>
+            </div>
+            <textarea id="system-prompt" class="ta ta-sm" placeholder="Set the model's role, tone and constraints. Optional."></textarea>
           </div>
-          <div class="tab-add" id="tab-add" title="New prompt tab">＋</div>
+
+          <div class="panel field">
+            <div class="field-head">
+              <label>Technique</label>
+              <span class="field-hint" id="technique-hint">Send the prompt as written.</span>
+            </div>
+            <div class="segmented" id="technique-grid">
+              <button class="technique-btn active" data-technique="zero-shot">Zero-shot</button>
+              <button class="technique-btn" data-technique="few-shot">Few-shot</button>
+              <button class="technique-btn" data-technique="chain-of-thought">Chain of thought</button>
+              <button class="technique-btn" data-technique="role-based">Role</button>
+              <button class="technique-btn" data-technique="output-format">Format</button>
+              <button class="technique-btn" data-technique="react">ReAct</button>
+            </div>
+          </div>
+
+          <div class="panel field field-grow" id="prompt-card">
+            <div class="field-head">
+              <label for="user-prompt">User</label>
+              <div class="field-tools">
+                <button class="link-btn" id="btn-detect-vars" title="Detect {{variables}}"><svg class="i"><use href="#i-braces"/></svg>Variables</button>
+              </div>
+            </div>
+            <textarea id="user-prompt" class="ta ta-lg" placeholder="Write your prompt. Use {{name}} for values you want to fill in separately."></textarea>
+            <div class="field-foot">
+              <span class="counter"><span id="token-display">0</span> tokens · <span id="char-display">0</span> chars</span>
+              <span class="counter-note">estimate</span>
+            </div>
+          </div>
+
+          <div class="panel field" id="variables-card" hidden>
+            <div class="field-head">
+              <label>Variables</label>
+              <span class="field-hint">Filled in before the prompt is sent</span>
+            </div>
+            <div class="vars" id="variables-section"></div>
+          </div>
         </div>
 
-        <!-- Progress bar -->
-        <div class="progress-bar" id="progress-bar">
-          <div class="progress-bar-fill" id="progress-fill"></div>
+        <!-- Output column -->
+        <div class="panel pg-output" id="output-panel">
+          <div class="progress" id="progress-bar"><span></span></div>
+          <div class="out-head">
+            <div class="out-tabs">
+              <button class="output-tab active" data-output-tab="markdown">Preview</button>
+              <button class="output-tab" data-output-tab="raw">Raw</button>
+              <button class="output-tab" data-output-tab="parsed">Parsed</button>
+            </div>
+            <div class="out-head-right">
+              <span class="parse-badge" id="output-type-badge">text</span>
+              <select id="parse-type" class="select select-sm" title="How to parse the output">
+                <option value="auto">Auto-detect</option>
+                <option value="json">JSON</option>
+                <option value="code">Code</option>
+                <option value="list">List</option>
+                <option value="text">Plain text</option>
+              </select>
+            </div>
+          </div>
+          <div class="out-body" id="output-body"></div>
+          <div class="out-foot" id="output-meta"></div>
         </div>
 
-        <!-- Scroll area -->
-        <div class="scroll-area" id="playground-scroll">
+        <!-- Parameters rail -->
+        <aside class="panel pg-rail">
+          <div class="rail-section">
+            <div class="rail-title">Model</div>
+            <select id="model-select" class="select"><option value="">Loading models…</option></select>
+          </div>
 
-          <!-- System Prompt -->
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">
-                <span class="card-title-dot"></span> System Prompt
-              </div>
-              <div style="display:flex;gap:6px;">
-                <button class="btn btn-ghost" id="btn-clear-system">Clear</button>
-              </div>
-            </div>
-            <div class="card-body">
-              <textarea id="system-prompt" placeholder="You are a helpful assistant. Define the AI's role, personality, and constraints here…"></textarea>
+          <div class="rail-section">
+            <div class="rail-title">Presets</div>
+            <div class="presets">
+              <button class="preset" data-preset="precise">Precise</button>
+              <button class="preset" data-preset="balanced">Balanced</button>
+              <button class="preset" data-preset="creative">Creative</button>
+              <button class="preset" data-preset="code">Code</button>
             </div>
           </div>
 
-          <!-- Technique Selector -->
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title"><span class="card-title-dot"></span> Prompting Technique</div>
+          <div class="rail-section rail-params">
+            <div class="rail-title">Sampling</div>
+            <div class="param">
+              <div class="param-row"><label for="param-temperature">Temperature</label><output id="val-temperature">0.70</output></div>
+              <input type="range" id="param-temperature" min="0" max="2" step="0.01" value="0.70" />
+              <p class="param-help">Lower is more focused, higher is more varied.</p>
             </div>
-            <div class="technique-grid" id="technique-grid">
-              <button class="technique-btn active" data-technique="zero-shot">
-                Zero-Shot
-              </button>
-              <button class="technique-btn" data-technique="few-shot">
-                Few-Shot
-              </button>
-              <button class="technique-btn" data-technique="chain-of-thought">
-               Chain-of-Thought
-              </button>
-              <button class="technique-btn" data-technique="role-based">
-                Role-Based
-              </button>
-              <button class="technique-btn" data-technique="output-format">
-               Output Format
-              </button>
-              <button class="technique-btn" data-technique="react">
-                ReAct
-              </button>
+            <div class="param">
+              <div class="param-row"><label for="param-max-tokens">Max tokens</label><output id="val-max-tokens">1024</output></div>
+              <input type="range" id="param-max-tokens" min="64" max="4096" step="64" value="1024" />
+              <p class="param-help">Upper limit on response length.</p>
+            </div>
+            <div class="param">
+              <div class="param-row"><label for="param-top-p">Top-p</label><output id="val-top-p">0.95</output></div>
+              <input type="range" id="param-top-p" min="0" max="1" step="0.01" value="0.95" />
+              <p class="param-help">Only sample from the most likely tokens.</p>
+            </div>
+            <div class="param">
+              <div class="param-row"><label for="param-freq-penalty">Frequency penalty</label><output id="val-freq-penalty">0.00</output></div>
+              <input type="range" id="param-freq-penalty" min="-2" max="2" step="0.01" value="0" />
+              <p class="param-help">Discourages repeating the same words.</p>
+            </div>
+            <div class="param">
+              <div class="param-row"><label for="param-pres-penalty">Presence penalty</label><output id="val-pres-penalty">0.00</output></div>
+              <input type="range" id="param-pres-penalty" min="-2" max="2" step="0.01" value="0" />
+              <p class="param-help">Nudges the model toward new topics.</p>
             </div>
           </div>
+        </aside>
+      </div>
+    </section>
 
-          <!-- User Prompt -->
-          <div class="card" id="prompt-card">
-            <div class="card-header">
-              <div class="card-title"><span class="card-title-dot"></span> User Prompt</div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <span class="parse-badge parse-text" id="output-type-badge">text</span>
-                <select id="parse-type" style="width:auto;padding:4px 8px;font-size:11px;">
-                  <option value="auto">Auto-parse</option>
-                  <option value="json">Expect JSON</option>
-                  <option value="code">Expect Code</option>
-                  <option value="list">Expect List</option>
-                  <option value="text">Plain Text</option>
+    <!-- ============ COMPARE ============ -->
+    <section class="page" id="page-compare">
+      <header class="page-head">
+        <div class="page-head-row">
+          <div>
+            <div class="crumb">Workspace</div>
+            <h2 class="page-title">Compare</h2>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost" id="btn-copy-a-b" title="Copy prompt A into B"><svg class="i"><use href="#i-swap"/></svg><span class="hide-sm">Copy A → B</span></button>
+            <button class="btn btn-primary btn-run" id="btn-compare-run">
+              <span class="spinner"></span>
+              <svg class="i i-fill run-icon"><use href="#i-play"/></svg>
+              <span>Run both</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="cmp">
+        <div class="cmp-col" data-side="a">
+          <div class="panel cmp-card">
+            <div class="cmp-head">
+              <span class="cmp-tag">A</span>
+              <select id="cmp-model-a" class="select select-sm cmp-model"></select>
+            </div>
+            <textarea id="cmp-system-a" class="ta ta-xs" placeholder="System prompt (optional)"></textarea>
+            <textarea id="cmp-prompt-a" class="ta ta-md" placeholder="Prompt A"></textarea>
+            <div class="cmp-controls">
+              <label class="mini">Technique
+                <select id="cmp-technique-a" class="select select-sm">
+                  <option value="zero-shot">Zero-shot</option>
+                  <option value="few-shot">Few-shot</option>
+                  <option value="chain-of-thought">Chain of thought</option>
+                  <option value="role-based">Role</option>
+                  <option value="output-format">Format</option>
+                  <option value="react">ReAct</option>
                 </select>
-              </div>
-            </div>
-            <div class="card-body">
-              <textarea id="user-prompt" placeholder="Write your prompt here… Use {{variable}} for dynamic values."></textarea>
-            </div>
-            <div class="prompt-toolbar">
-              <div class="token-count">
-                <span>⬡</span> Tokens: <span id="token-display">0</span>
-                &nbsp;|&nbsp; Chars: <span id="char-display">0</span>
-              </div>
-              <div style="display:flex;gap:6px;">
-                <button class="btn btn-ghost" id="btn-detect-vars" data-tooltip="Detect {{variables}}">🔍 Variables</button>
-              </div>
+              </label>
+              <label class="mini">Temperature
+                <input type="number" id="cmp-temp-a" class="input input-sm" value="0.7" min="0" max="2" step="0.1" />
+              </label>
             </div>
           </div>
-
-          <!-- Variables (hidden by default) -->
-          <div class="card" id="variables-card" style="display:none;">
-            <div class="card-header">
-              <div class="card-title"><span class="card-title-dot"></span> Variables</div>
-              <button class="btn btn-ghost" onclick="document.getElementById('variables-card').style.display='none'">✕</button>
-            </div>
-            <div class="card-body">
-              <div class="variables-section" id="variables-section"></div>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- Output Panel -->
-        <div class="output-panel" id="output-panel">
-          <div class="output-header">
-            <div class="output-tabs">
-              <div class="output-tab active" data-output-tab="raw">Raw</div>
-              <div class="output-tab" data-output-tab="parsed">Parsed</div>
-              <div class="output-tab" data-output-tab="markdown">Rendered</div>
-            </div>
-            <div class="output-meta" id="output-meta"></div>
-          </div>
-          <div class="output-body" id="output-body">
-            <div class="output-empty">
-              <div class="empty-icon">◎</div>
-              <div>Run a prompt to see output</div>
-            </div>
+          <div class="panel cmp-out">
+            <div class="progress" id="cmp-progress-a"><span></span></div>
+            <div class="out-body" id="cmp-output-a"></div>
+            <div class="out-foot" id="cmp-meta-a"></div>
           </div>
         </div>
 
-      </div>
-
-      <!-- PARAMS PANEL -->
-      <div class="params-panel">
-        <div class="params-header">⚙ Parameters</div>
-
-        <div class="param-group">
-          <div class="param-label">
-            <span class="param-name">Temperature</span>
-            <span class="param-value" id="val-temperature">0.70</span>
+        <div class="cmp-col" data-side="b">
+          <div class="panel cmp-card">
+            <div class="cmp-head">
+              <span class="cmp-tag cmp-tag-b">B</span>
+              <select id="cmp-model-b" class="select select-sm cmp-model"></select>
+            </div>
+            <textarea id="cmp-system-b" class="ta ta-xs" placeholder="System prompt (optional)"></textarea>
+            <textarea id="cmp-prompt-b" class="ta ta-md" placeholder="Prompt B"></textarea>
+            <div class="cmp-controls">
+              <label class="mini">Technique
+                <select id="cmp-technique-b" class="select select-sm">
+                  <option value="zero-shot">Zero-shot</option>
+                  <option value="few-shot">Few-shot</option>
+                  <option value="chain-of-thought">Chain of thought</option>
+                  <option value="role-based">Role</option>
+                  <option value="output-format">Format</option>
+                  <option value="react">ReAct</option>
+                </select>
+              </label>
+              <label class="mini">Temperature
+                <input type="number" id="cmp-temp-b" class="input input-sm" value="0.7" min="0" max="2" step="0.1" />
+              </label>
+            </div>
           </div>
-          <input type="range" id="param-temperature" min="0" max="2" step="0.01" value="0.70" />
-          <div class="param-desc">Controls randomness. 0 = deterministic, 2 = very creative.</div>
-        </div>
-
-        <div class="param-group">
-          <div class="param-label">
-            <span class="param-name">Max Tokens</span>
-            <span class="param-value" id="val-max-tokens">1024</span>
-          </div>
-          <input type="range" id="param-max-tokens" min="64" max="4096" step="64" value="1024" />
-          <div class="param-desc">Maximum response length in tokens.</div>
-        </div>
-
-        <div class="param-group">
-          <div class="param-label">
-            <span class="param-name">Top-P</span>
-            <span class="param-value" id="val-top-p">0.95</span>
-          </div>
-          <input type="range" id="param-top-p" min="0" max="1" step="0.01" value="0.95" />
-          <div class="param-desc">Nucleus sampling threshold.</div>
-        </div>
-
-        <div class="param-group">
-          <div class="param-label">
-            <span class="param-name">Freq. Penalty</span>
-            <span class="param-value" id="val-freq-penalty">0.00</span>
-          </div>
-          <input type="range" id="param-freq-penalty" min="-2" max="2" step="0.01" value="0" />
-          <div class="param-desc">Penalizes repeated tokens.</div>
-        </div>
-
-        <div class="param-group">
-          <div class="param-label">
-            <span class="param-name">Pres. Penalty</span>
-            <span class="param-value" id="val-pres-penalty">0.00</span>
-          </div>
-          <input type="range" id="param-pres-penalty" min="-2" max="2" step="0.01" value="0" />
-          <div class="param-desc">Encourages new topics.</div>
-        </div>
-
-        <div class="param-group" style="border-bottom:none;">
-          <div class="param-label">
-            <span class="param-name">Quick Presets</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:5px;">
-            <button class="btn btn-secondary" style="font-size:11px;justify-content:flex-start;" onclick="applyPreset('precise')"> Precise (T=0.2)</button>
-            <button class="btn btn-secondary" style="font-size:11px;justify-content:flex-start;" onclick="applyPreset('balanced')"> Balanced (T=0.7)</button>
-            <button class="btn btn-secondary" style="font-size:11px;justify-content:flex-start;" onclick="applyPreset('creative')"> Creative (T=1.2)</button>
-            <button class="btn btn-secondary" style="font-size:11px;justify-content:flex-start;" onclick="applyPreset('code')"> Code (T=0.3)</button>
+          <div class="panel cmp-out">
+            <div class="progress" id="cmp-progress-b"><span></span></div>
+            <div class="out-body" id="cmp-output-b"></div>
+            <div class="out-foot" id="cmp-meta-b"></div>
           </div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- ====== PAGE: COMPARE ====== -->
-    <div class="page" id="page-compare">
-      <div style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
-        <div class="topbar">
-          <span class="topbar-title"> Side-by-Side Compare</span>
-          <div class="topbar-actions">
-            <button class="btn btn-primary btn-run" id="btn-compare-run" onclick="runComparison()">
-              <div class="spinner"></div>
-              <span class="btn-run-text"> Compare Both</span>
-            </button>
+    <!-- ============ LIBRARY ============ -->
+    <section class="page" id="page-library">
+      <header class="page-head">
+        <div class="page-head-row">
+          <div>
+            <div class="crumb">Saved</div>
+            <h2 class="page-title">Library</h2>
           </div>
-        </div>
-        <div class="progress-bar" id="compare-progress">
-          <div class="progress-bar-fill" id="compare-progress-fill"></div>
-        </div>
-        <div class="compare-grid">
-          <div class="compare-col">
-            <div class="card">
-              <div class="card-header">
-                <div class="card-title"><span class="card-title-dot" style="background:var(--accent-blue)"></span> Prompt A</div>
-              </div>
-              <div class="card-body" style="display:flex;flex-direction:column;gap:8px;">
-                <textarea id="cmp-system-a" placeholder="System prompt A…" style="height:60px;"></textarea>
-                <textarea id="cmp-prompt-a" placeholder="User prompt A…" style="height:120px;"></textarea>
-                <div style="display:flex;gap:8px;">
-                  <div style="flex:1;">
-                    <label>Technique</label>
-                    <select id="cmp-technique-a">
-                      <option value="zero-shot">Zero-Shot</option>
-                      <option value="few-shot">Few-Shot</option>
-                      <option value="chain-of-thought">Chain-of-Thought</option>
-                      <option value="role-based">Role-Based</option>
-                    </select>
-                  </div>
-                  <div style="flex:1;">
-                    <label>Temperature</label>
-                    <input type="number" id="cmp-temp-a" value="0.7" min="0" max="2" step="0.1" style="height:36px;" />
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="card" id="cmp-output-a-card">
-              <div class="card-header">
-                <div class="card-title"><span class="card-title-dot" style="background:var(--accent-blue)"></span> Output A</div>
-                <span class="meta-chip" id="cmp-meta-a"></span>
-              </div>
-              <div class="card-body">
-                <div class="output-content" id="cmp-output-a" style="min-height:80px;">
-                  <div class="output-empty"><div class="empty-icon">◎</div><div>Output A appears here</div></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="compare-col">
-            <div class="card">
-              <div class="card-header">
-                <div class="card-title"><span class="card-title-dot" style="background:var(--accent-cyan)"></span> Prompt B</div>
-              </div>
-              <div class="card-body" style="display:flex;flex-direction:column;gap:8px;">
-                <textarea id="cmp-system-b" placeholder="System prompt B…" style="height:60px;"></textarea>
-                <textarea id="cmp-prompt-b" placeholder="User prompt B…" style="height:120px;"></textarea>
-                <div style="display:flex;gap:8px;">
-                  <div style="flex:1;">
-                    <label>Technique</label>
-                    <select id="cmp-technique-b">
-                      <option value="zero-shot">Zero-Shot</option>
-                      <option value="few-shot">Few-Shot</option>
-                      <option value="chain-of-thought">Chain-of-Thought</option>
-                      <option value="role-based">Role-Based</option>
-                    </select>
-                  </div>
-                  <div style="flex:1;">
-                    <label>Temperature</label>
-                    <input type="number" id="cmp-temp-b" value="0.7" min="0" max="2" step="0.1" style="height:36px;" />
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="card" id="cmp-output-b-card">
-              <div class="card-header">
-                <div class="card-title"><span class="card-title-dot" style="background:var(--accent-cyan)"></span> Output B</div>
-                <span class="meta-chip" id="cmp-meta-b"></span>
-              </div>
-              <div class="card-body">
-                <div class="output-content" id="cmp-output-b" style="min-height:80px;">
-                  <div class="output-empty"><div class="empty-icon">◎</div><div>Output B appears here</div></div>
-                </div>
-              </div>
+          <div class="head-actions">
+            <div class="search">
+              <svg class="i"><use href="#i-search"/></svg>
+              <input type="text" id="library-search" placeholder="Search by name, text or tag" />
             </div>
           </div>
         </div>
+      </header>
+      <div class="page-scroll">
+        <div class="lib-grid" id="library-grid"></div>
       </div>
-    </div>
+    </section>
 
-    <!-- ====== PAGE: LIBRARY ====== -->
-    <div class="page" id="page-library">
-      <div style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
-        <div class="topbar">
-          <span class="topbar-title"> Saved Prompts</span>
-          <div class="topbar-actions">
-            <input type="text" id="library-search" placeholder="Search prompts…" style="width:200px;height:32px;padding:4px 10px;" />
+    <!-- ============ HISTORY ============ -->
+    <section class="page" id="page-history">
+      <header class="page-head">
+        <div class="page-head-row">
+          <div>
+            <div class="crumb">Saved</div>
+            <h2 class="page-title">History</h2>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost btn-danger-text" id="btn-clear-history"><svg class="i"><use href="#i-trash"/></svg>Clear all</button>
           </div>
         </div>
-        <div class="library-grid" id="library-grid">
-          <div class="empty-state" style="grid-column:1/-1;">
-            <div class="empty-state-icon"></div>
-            <div class="empty-state-title">No saved prompts</div>
-            <div class="empty-state-text">Save prompts from the Playground to find them here.</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ====== PAGE: HISTORY ====== -->
-    <div class="page" id="page-history">
-      <div style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
-        <div class="topbar">
-          <span class="topbar-title">Execution History</span>
-          <div class="topbar-actions">
-            <button class="btn btn-secondary" id="btn-clear-history">🗑 Clear History</button>
-          </div>
-        </div>
-        <div class="history-wrap">
-          <table id="history-table">
+      </header>
+      <div class="page-scroll">
+        <div class="panel table-wrap">
+          <table class="table">
             <thead>
               <tr>
-                <th>#</th>
                 <th>Prompt</th>
                 <th>Technique</th>
                 <th>Model</th>
-                <th>Temp</th>
-                <th>In Tokens</th>
-                <th>Out Tokens</th>
-                <th>Latency</th>
-                <th>Time</th>
-                <th>Actions</th>
+                <th class="num">Temp</th>
+                <th class="num">Tokens</th>
+                <th class="num">Latency</th>
+                <th>When</th>
+                <th></th>
               </tr>
             </thead>
-            <tbody id="history-tbody">
-              <tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:40px;">No history yet. Run some prompts!</td></tr>
-            </tbody>
+            <tbody id="history-tbody"></tbody>
           </table>
         </div>
       </div>
-    </div>
+    </section>
 
-  </div><!-- end main-area -->
-</div><!-- end app -->
+  </main>
+</div>
 
-<!-- SAVE MODAL -->
+<!-- Save modal -->
 <div class="modal-overlay" id="save-modal">
-  <div class="modal">
-    <div class="modal-title"> Save Prompt</div>
-    <div style="display:flex;flex-direction:column;gap:12px;">
-      <div>
-        <label>Prompt Name *</label>
-        <input type="text" id="save-name" placeholder="My awesome prompt…" />
-      </div>
-      <div>
-        <label>Tags (comma-separated)</label>
-        <input type="text" id="save-tags" placeholder="blog, marketing, gpt…" />
-      </div>
-    </div>
+  <div class="modal" role="dialog" aria-labelledby="save-title">
+    <h3 class="modal-title" id="save-title">Save to library</h3>
+    <p class="modal-sub">Stores the system prompt, user prompt and technique from the current tab.</p>
+    <label class="mini">Name
+      <input type="text" id="save-name" class="input" placeholder="e.g. Support ticket summary" />
+    </label>
+    <label class="mini">Tags
+      <input type="text" id="save-tags" class="input" placeholder="Comma separated: support, summary" />
+    </label>
     <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="closeSaveModal()">Cancel</button>
-      <button class="btn btn-primary" id="btn-confirm-save">Save</button>
+      <button class="btn btn-ghost" data-close="save-modal">Cancel</button>
+      <button class="btn btn-primary" id="btn-confirm-save">Save prompt</button>
     </div>
   </div>
 </div>
 
-<!-- HISTORY DETAIL MODAL -->
+<!-- History modal -->
 <div class="modal-overlay" id="history-modal">
-  <div class="modal" style="width:560px;max-height:80vh;overflow-y:auto;">
-    <div class="modal-title" id="history-modal-title">History Entry</div>
+  <div class="modal modal-wide" role="dialog" aria-labelledby="history-modal-title">
+    <h3 class="modal-title" id="history-modal-title">Run</h3>
     <div class="history-detail" id="history-modal-body"></div>
     <div class="modal-actions">
-      <button class="btn btn-secondary" onclick="closeHistoryModal()">Close</button>
-      <button class="btn btn-primary" id="btn-load-history">Load into Playground</button>
+      <button class="btn btn-ghost" data-close="history-modal">Close</button>
+      <button class="btn btn-primary" id="btn-load-history"><svg class="i"><use href="#i-upload"/></svg>Open in playground</button>
     </div>
   </div>
 </div>
 
-<!-- NOTIFICATION -->
-<div class="notification" id="notification">
-  <span class="notification-icon" id="notif-icon">✓</span>
-  <span id="notif-text">Saved!</span>
+<!-- Toast -->
+<div class="toast" id="notification" role="status" aria-live="polite">
+  <span class="toast-dot"></span>
+  <span id="notif-text"></span>
 </div>
 
 <script src="js/api.js"></script>
-<script src="js/editor.js"></script>
 <script src="js/output-parser.js"></script>
+<script src="js/editor.js"></script>
 <script src="js/comparison.js"></script>
 <script src="js/library.js"></script>
 <script src="js/app.js"></script>
 </body>
-</html>  
+</html>
