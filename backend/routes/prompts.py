@@ -44,7 +44,7 @@ def update_prompt(prompt_id: int, req: PromptUpdate, db: Session = Depends(get_d
     prompt = db.query(SavedPrompt).filter(SavedPrompt.id == prompt_id).first()
     if not prompt:
         raise HTTPException(status_code=404, detail="Prompt not found")
-    for key, value in req.model_dump(exclude_none=True).items():
+    for key, value in req.dict(exclude_none=True).items():
         setattr(prompt, key, value)
     prompt.updated_at = datetime.now(timezone.utc)
     db.commit()

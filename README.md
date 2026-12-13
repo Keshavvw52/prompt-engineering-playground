@@ -128,7 +128,8 @@ Create a `.env` file in the project root:
 ```env
 LLM_PROVIDER=groq
 GROQ_API_KEY=your_groq_api_key_here
-GROQ_MODEL=llama-3.1-8b-instant
+# Optional. Leave unset to use the first available model from Groq.
+# GROQ_MODEL=qwen/qwen3.8-27b
 DATABASE_URL=sqlite:///backend/data/playground.db
 ```
 
@@ -253,13 +254,15 @@ For production, configure these environment variables in your hosting provider:
 ```env
 LLM_PROVIDER=groq
 GROQ_API_KEY=your_groq_api_key_here
-GROQ_MODEL=llama-3.1-8b-instant
+# Optional. Leave unset to use the first available model from Groq.
+# GROQ_MODEL=qwen/qwen3.8-27b
 DATABASE_URL=your_database_url_if_not_using_sqlite
 ```
 
 ## Notes
 
 - The current backend supports Groq as the active LLM provider.
+- Available models are discovered from Groq's `/models` endpoint (`GET /api/models`) and can be picked per run in the UI. If a model is retired, requests fall back to the next available one automatically.
 - `OPENAI_API_KEY` and `GEMINI_API_KEY` are present in configuration, but generation currently routes through Groq.
 - SQLite is useful for local development. For production persistence, use a managed database and set `DATABASE_URL`.
 

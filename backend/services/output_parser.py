@@ -26,6 +26,9 @@ def parse_output(text: str, parse_type: str = "auto") -> dict:
             result["parsed"] = items
             return result
 
+    if parse_type in ("json", "code", "list"):
+        result["error"] = f"No {parse_type} found in the response."
+
     return result
 
 
